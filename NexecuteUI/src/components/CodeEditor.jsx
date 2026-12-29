@@ -16,7 +16,7 @@ export default function CodeEditor() {
   } = useEditor();
   const snippet = Object.fromEntries(IDE_LANGUAGES.map(item => [item.value, item.snippet]));
   return (
-    <div className="w-[min(36rem,calc(100vw-3rem))] max-w-xl bg-[#070914] border border-violet-300/15 rounded-lg overflow-hidden">
+    <div className="w-full min-w-0 bg-[#070914] border border-violet-300/15 rounded-lg overflow-hidden">
       <div className="flex items-center justify-between px-4 py-2 border-b border-white/10 bg-black">
         <select
           value={language}
@@ -40,7 +40,7 @@ export default function CodeEditor() {
 
       <Editor
         key={language}
-        height="70vh"
+        height="clamp(20rem, 55dvh, 44rem)"
         width="100%"
         language={language}
         value={code}
@@ -50,12 +50,14 @@ export default function CodeEditor() {
           minimap: { enabled: false },
           fontSize: 14,
           automaticLayout: true,
+          scrollBeyondLastLine: false,
+          scrollbar: { alwaysConsumeMouseWheel: false },
           padding: { top: 12 },
         }}
       />
 
       <div className="grid grid-cols-2 border-t border-white/10 bg-black h-36">
-        <div className="flex flex-col border-r border-white/10 px-4 py-3">
+        <div className="flex min-w-0 min-h-0 flex-col border-r border-white/10 px-4 py-3">
           <label htmlFor="code-input" className="text-xs text-gray-500 mb-2">
             Input (stdin)
           </label>
@@ -70,7 +72,7 @@ export default function CodeEditor() {
           />
         </div>
 
-        <div className="overflow-y-auto px-4 py-3">
+        <div className="ide-scrollbar min-w-0 overflow-y-auto px-4 py-3">
           <div className="flex items-center gap-2 text-xs text-gray-500 mb-2">
             <span
               className={`w-2 h-2 rounded-full ${
@@ -88,7 +90,7 @@ export default function CodeEditor() {
             {status === 'done' && 'Process exited normally'}
             {status === 'error' && 'Execution failed'}
           </div>
-          <pre className="text-sm text-gray-300 whitespace-pre-wrap font-mono">
+          <pre className="text-sm text-gray-300 whitespace-pre-wrap break-all font-mono">
             {output || 'Output will appear here...'}
           </pre>
         </div>

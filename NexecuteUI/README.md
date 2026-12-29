@@ -67,7 +67,7 @@ Sign in with GitHub. In the IDE, enter an existing repository (`owner/repository
 
 GitHub OAuth credentials stay on the server. Repository write access and branch rules still apply. The form creates or updates one file per push.
 
-The Assistant panel currently reports that AI analysis is unavailable; no AI provider is configured.
+The IDE assistant reviews the current code on request and explains failed runs asynchronously using Google Gemini. The backend must have `GEMINI_API_KEY` configured; source code and failed-run diagnostics are sent to Gemini for analysis. Gemini requests use `store: false` and the API key is never exposed to the browser.
 
 ## Development and validation
 

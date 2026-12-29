@@ -41,6 +41,7 @@ function IDE() {
   const centerPanelRef = useRef(null);
   const resizeStartRef = useRef(null);
   const consoleScrollRef = useRef(null);
+  const followOutputRef = useRef(true);
   const consoleInputRef = useRef(null);
   const [editorShare, setEditorShare] = useState(65);
   const [isResizing, setIsResizing] = useState(false);
@@ -48,7 +49,7 @@ function IDE() {
   const initialize = useIdeStore((state) => state.initialize);
   const disconnectSocket = useIdeStore((state) => state.disconnectSocket);
   const user = useAuthStore((state) => state.user);
-  const loginWithGithub = useAuthStore((state) => state.loginWithGithub);
+  const connectGithub = useAuthStore((state) => state.connectGithub);
   const isGithubConnected = Boolean(user?.gitHubId || user?.gitHubUsername);
   const statusMeta = STATUS[ide.status] || STATUS.idle;
   const canTypeInput = ide.status === "running" &&
@@ -61,7 +62,10 @@ function IDE() {
 
   useEffect(() => {
     const consoleElement = consoleScrollRef.current;
-    if (consoleElement) consoleElement.scrollTop = consoleElement.scrollHeight;
+    if (ide.consoleLines.length === 0) followOutputRef.current = true;
+    if (consoleElement && followOutputRef.current) {
+      consoleElement.scrollTop = consoleElement.scrollHeight;
+    }
   }, [ide.consoleLines, ide.awaitingInput, canTypeInput]);
 
   useEffect(() => {
@@ -128,10 +132,10 @@ function IDE() {
   };
 
   return (
-    <div className="ide-shell flex h-screen min-h-[42rem] flex-col overflow-hidden text-slate-100">
+    <div className="ide-shell flex flex-col text-slate-100">
       <Navbar />
 
-      <header className="ide-toolbar flex min-h-[4.5rem] flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-4 py-2 sm:px-6">
+      <header className="ide-toolbar flex min-h-[4.5rem] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-4 py-2 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <div className="w-44 sm:w-52">
             <CustomSelect
@@ -171,7 +175,7 @@ function IDE() {
         </div>
       </header>
 
-      <main className="ide-workspace min-h-0 flex-1 overflow-auto xl:overflow-hidden">
+      <main className="ide-workspace flex-1">
         <aside className="ide-panel ide-history-panel flex min-h-0 flex-col">
           <PanelTitle
             action={
@@ -209,34 +213,37 @@ function IDE() {
               </div>
             )}
             {ide.history.map((item) => (
-              <button
-                type="button"
-                key={item.id}
-                onClick={() => ide.loadHistoryItem(item)}
-                disabled={ide.status === "running"}
-                className="ide-history-item mb-2 w-full rounded-xl px-3 py-3 text-left"
-              >
-                <div className="flex items-center justify-between gap-2.5">
-                  <span className="truncate text-sm font-medium text-slate-200">
-                    {item.fileName || IDE_LANGUAGES.find(
-                      (entry) => entry.value === item.language,
-                    )?.label || item.language}
-                  </span>
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      item.status === "error"
-                        ? "bg-rose-400"
-                        : "bg-emerald-400"
-                    }`}
-                  />
-                </div>
-                <p className="mt-1.5 truncate font-mono text-xs text-slate-500">
-                  {item.code?.split("\n")[0] || "Untitled run"}
-                </p>
-                <p className="mt-2 text-xs text-slate-600">
-                  {formatTime(item.createdAt)}
-                </p>
-              </button>
+              <div key={item.id} className="ide-history-item relative mb-2 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => ide.loadHistoryItem(item)}
+                  disabled={ide.status === "running"}
+                  className="w-full rounded-xl px-3 py-3 pr-12 text-left disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <div className="flex items-center justify-between gap-2.5">
+                    <span className="truncate text-sm font-medium text-slate-200">
+                      {item.fileName || IDE_LANGUAGES.find(
+                        (entry) => entry.value === item.language,
+                      )?.label || item.language}
+                    </span>
+                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${item.status === "error" ? "bg-rose-400" : "bg-emerald-400"}`} />
+                  </div>
+                  <p className="mt-1.5 truncate font-mono text-xs text-slate-500">
+                    {item.code?.split("\n")[0] || "Untitled run"}
+                  </p>
+                  <p className="mt-2 text-xs text-slate-600">{formatTime(item.createdAt)}</p>
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete ${item.fileName || "saved run"}`}
+                  title="Delete saved run"
+                  disabled={ide.deletingHistoryIds.includes(item.id)}
+                  onClick={() => ide.deleteHistoryItem(item.id)}
+                  className="absolute right-3 top-3 grid h-4 w-4 place-items-center rounded-md border border-red-500/70 text-xs font-bold leading-none text-red-400 transition hover:border-red-400 hover:bg-red-500/15 hover:text-red-300 disabled:cursor-wait disabled:opacity-50"
+                >
+                  X
+                </button>
+              </div>
             ))}
           </div>
         </aside>
@@ -279,6 +286,7 @@ function IDE() {
                 lineHeight: 24,
                 padding: { top: 18, bottom: 18 },
                 scrollBeyondLastLine: false,
+                scrollbar: { alwaysConsumeMouseWheel: false },
                 smoothScrolling: true,
                 renderLineHighlight: "gutter",
                 cursorBlinking: "smooth",
@@ -310,7 +318,7 @@ function IDE() {
             onDoubleClick={() => resizePanels(65)}
           />
 
-          <div id="ide-console" className="ide-console flex min-h-0 flex-col overflow-y-auto">
+          <div id="ide-console" className="ide-console flex min-h-0 flex-col overflow-hidden">
             <PanelTitle
               action={
                 <div className="flex items-center gap-3">
@@ -344,6 +352,10 @@ function IDE() {
             </PanelTitle>
             <div
               ref={consoleScrollRef}
+              onScroll={(event) => {
+                const element = event.currentTarget;
+                followOutputRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
+              }}
               className="ide-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 font-mono text-sm leading-6"
             >
               <form onSubmit={submitConsoleInput} className="whitespace-pre-wrap break-words">
@@ -434,17 +446,26 @@ function IDE() {
                   </div>
                 );
               })}
+              {ide.assistantLoading && !ide.assistantStreamId && (
+                <div className="mr-2 flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#101326]/80 p-3.5 text-sm text-slate-400" role="status" aria-live="polite">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-violet-300/30 border-t-violet-300" aria-hidden="true" />
+                  Analyzing your code…
+                </div>
+              )}
             </div>
             <div className="border-t border-white/[0.06] p-3">
               <button
                 type="button"
                 onClick={ide.requestAnalysis}
-                className="ide-ai-button flex min-h-10 w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-violet-100"
+                disabled={ide.assistantLoading}
+                className="ide-ai-button flex min-h-10 w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-violet-100 disabled:cursor-wait disabled:opacity-70"
               >
-                <span aria-hidden="true" className="text-base text-cyan-300">
-                  ✦
-                </span>
-                Analyze current code
+                {ide.assistantLoading ? (
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-violet-200/30 border-t-violet-200" aria-hidden="true" />
+                ) : (
+                  <span aria-hidden="true" className="text-base text-cyan-300">✦</span>
+                )}
+                {ide.assistantLoading ? "Analyzing…" : "Analyze current code"}
               </button>
             </div>
           </div>
@@ -559,7 +580,7 @@ function IDE() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => loginWithGithub("/ide")}
+                    onClick={() => connectGithub("/ide")}
                     className="mt-3 flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/[0.06] px-3 py-2 text-sm font-medium text-slate-100 transition hover:border-white/20 hover:bg-white/[0.1]"
                   >
                     <GitHubLogo />

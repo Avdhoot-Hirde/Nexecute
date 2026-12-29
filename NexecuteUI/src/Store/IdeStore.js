@@ -7,26 +7,35 @@ const EXECUTE_PATH =
   import.meta.env.VITE_EXECUTE_PATH ||
   "/api/trial/execute";
 const HISTORY_PATH = import.meta.env.VITE_IDE_HISTORY_PATH || "/api/history";
+const ASSISTANT_ANALYZE_PATH =
+  import.meta.env.VITE_ASSISTANT_ANALYZE_PATH || "/api/assistant/analyze";
 const GITHUB_PUSH_PATH =
   import.meta.env.VITE_GITHUB_PUSH_PATH || "/api/github/push";
 const WEBSOCKET_URL = import.meta.env.VITE_IDE_WEBSOCKET_URL;
 
+const classNameFromFile = (file) =>
+  (file || "Solution.java")
+    .replace(/\.java$/i, "")
+    .replace(/[^A-Za-z0-9_$]/g, "_")
+    .replace(/^(\d)/, "_$1") || "Solution";
+
+const javaSnippet = (file = "Solution.java") => `public class ${classNameFromFile(file)} {
+  public static void main(String[] args) {
+    System.out.println("Hello World!!");
+  }
+}`;
 export const IDE_LANGUAGES = [
   {
     value: "python",
     label: "Python",
     file: "Solution.py",
-    snippet: "print('Hello World!!')",
+    snippet: 'print("Hello World!!")',
   },
   {
     value: "java",
     label: "Java",
     file: "Solution.java",
-    snippet: `class Solution {
-  public static void main(String[] args) {
-    System.out.println("Hello World!!");
-  }
-}`,
+    snippet: javaSnippet("Solution.java"),
   },
   {
     value: "cpp",
@@ -71,9 +80,10 @@ int main() {
   },
 ];
 
-const initialLanguage = IDE_LANGUAGES[0];
+const initialLanguage = IDE_LANGUAGES.find((language) => language.value === "python");
 let ideSocket = null;
 let historyRequest = 0;
+let activeExecution = null;
 const historyIdentity = state => state.user?.id || state.user?.sub || state.user?.userName || state.isAuthenticated;
 
 function normalizeHistory(payload) {
@@ -91,6 +101,17 @@ function normalizeHistory(payload) {
 
 async function responseData(response) {
   return response.json().catch(() => ({}));
+}
+
+async function askAssistant(request) {
+  const response = await authFetch(ASSISTANT_ANALYZE_PATH, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const data = await responseData(response);
+  if (!response.ok) throw new Error(data.message || data.error || "AI analysis failed.");
+  return data.analysis;
 }
 
 export const useIdeStore = create(
@@ -111,6 +132,7 @@ export const useIdeStore = create(
       history: [],
       historyLoading: true,
       historyError: null,
+      deletingHistoryIds: [],
       socketState: WEBSOCKET_URL ? "connecting" : "http",
       awaitingInput: false,
       executionMode: null,
@@ -121,6 +143,8 @@ export const useIdeStore = create(
           text: "Run or analyze your code and I'll surface suggestions here.",
         },
       ],
+      assistantLoading: false,
+      assistantStreamId: null,
       githubRepository: "",
       githubBranch: "main",
       githubPath: initialLanguage.file,
@@ -130,12 +154,24 @@ export const useIdeStore = create(
       pushedUrl: null,
 
       setCode: (code) => set({ code }),
-      setFile: (file) => set((state) => ({
-        file,
-        githubPath: state.githubPath === state.file ? file : state.githubPath,
-        pushError: null,
-        pushedUrl: null,
-      })),
+      setFile: (file) => set((state) => {
+  let code = state.code;
+  if (state.language === "java") {
+    const newName = classNameFromFile(file);
+    // Rewrite the first top-level class declaration
+    code = code.replace(
+      /(\bpublic\s+class\s+|\bclass\s+)([A-Za-z_$][\w$]*)/,
+      (_, prefix) => `${prefix}${newName}`,
+    );
+  }
+  return {
+    file,
+    code,
+    githubPath: state.githubPath === state.file ? file : state.githubPath,
+    pushError: null,
+    pushedUrl: null,
+  };
+}),
       setConsoleEntry: (consoleEntry) => set({ consoleEntry }),
       setStdin: (stdin) => set({ stdin }),
       setConsoleLines: (consoleLines) => set({ consoleLines }),
@@ -182,6 +218,32 @@ export const useIdeStore = create(
         }
       },
 
+      deleteHistoryItem: async (id) => {
+        if (get().deletingHistoryIds.includes(id)) return;
+        set((state) => ({
+          deletingHistoryIds: [...state.deletingHistoryIds, id],
+          historyError: null,
+        }));
+        try {
+          const response = await authFetch(`${HISTORY_PATH.replace(/\/$/, "")}/${encodeURIComponent(id)}`, {
+            method: "DELETE",
+          });
+          if (!response.ok) {
+            const data = await responseData(response);
+            throw new Error(data.message || data.error || "Could not delete this saved run.");
+          }
+          set((state) => ({
+            history: state.history.filter((item) => item.id !== id),
+          }));
+        } catch (error) {
+          set({ historyError: error.message || "Could not delete this saved run." });
+        } finally {
+          set((state) => ({
+            deletingHistoryIds: state.deletingHistoryIds.filter((itemId) => itemId !== id),
+          }));
+        }
+      },
+
       connectSocket: () => {
         if (!WEBSOCKET_URL || ideSocket) return;
         const socketUrl = new URL(WEBSOCKET_URL, window.location.href);
@@ -196,6 +258,17 @@ export const useIdeStore = create(
         });
         const connectionLost = () => {
           if (ideSocket !== socket) return;
+          if (get().assistantLoading) {
+            set((state) => ({
+              assistantLoading: false,
+              assistantStreamId: null,
+              assistantMessages: [...state.assistantMessages, {
+                id: `${Date.now()}-assistant-disconnected`,
+                role: "assistant",
+                text: "The live assistant connection closed before the response arrived. Please try again.",
+              }],
+            }));
+          }
           if (get().status === "running" && get().executionMode === "socket") {
             get().appendConsole("\nConnection lost. Run the program again.\n", "error");
             set({ status: "error" });
@@ -232,16 +305,68 @@ export const useIdeStore = create(
             if (get().status !== "running" || get().executionMode !== "socket") return;
             get().appendConsole(text, "prompt");
             set({ awaitingInput: true });
+          } else if (message.type === "assistant_delta") {
+            set((state) => {
+              const id = state.assistantStreamId || `${Date.now()}-assistant-stream`;
+              const exists = state.assistantMessages.some((item) => item.id === id);
+              return {
+                assistantLoading: true,
+                assistantStreamId: id,
+                assistantMessages: exists
+                  ? state.assistantMessages.map((item) => item.id === id ? { ...item, text: item.text + text } : item)
+                  : [...state.assistantMessages, { id, role: "assistant", text }],
+              };
+            });
           } else if (["assistant", "analysis"].includes(message.type)) {
+            set((state) => {
+              const streamId = state.assistantStreamId;
+              return {
+                assistantLoading: false,
+                assistantStreamId: null,
+                assistantMessages: streamId
+                  ? state.assistantMessages.map((item) => item.id === streamId ? { ...item, text: text || item.text } : item)
+                  : [...state.assistantMessages, { id: `${Date.now()}`, role: "assistant", text }],
+              };
+            });
+          } else if (message.type === "assistant_error") {
             set((state) => ({
+              assistantLoading: false,
+              assistantStreamId: null,
               assistantMessages: [
                 ...state.assistantMessages,
-                { id: `${Date.now()}`, role: "assistant", text },
+                { id: `${Date.now()}`, role: "assistant", text: text || "Could not get an AI response right now." },
               ],
             }));
           } else if (message.type === "status") {
             const nextStatus =
               message.status === "completed" ? "done" : message.status;
+            if (message.status === "error" && get().executionMode === "socket"
+                && activeExecution && typeof message.exitCode === "number") {
+              const run = activeExecution;
+              const stderr = get().consoleLines
+                .filter((line) => line.type === "error")
+                .map((line) => line.text)
+                .join("")
+                .slice(-8_000);
+              activeExecution = null;
+              askAssistant({
+                mode: "EXPLAIN_ERROR",
+                language: run.language,
+                code: run.code,
+                exitCode: message.exitCode,
+                stderr,
+                stdin: run.stdin,
+              }).then((answer) => set((current) => ({
+                assistantMessages: [...current.assistantMessages, { id: `${Date.now()}-socket-error`, role: "assistant", text: answer }],
+              }))).catch((error) => set((current) => ({
+                assistantMessages: [...current.assistantMessages, {
+                  id: `${Date.now()}-socket-error`, role: "assistant",
+                  text: error.message || "Could not get an AI explanation right now.",
+                }],
+              })));
+            } else if (message.status === "completed") {
+              activeExecution = null;
+            }
             set({
               awaitingInput: nextStatus === "running" ? get().awaitingInput : false,
               status: ["idle", "running", "done", "error"].includes(
@@ -258,6 +383,7 @@ export const useIdeStore = create(
         if (!ideSocket) return;
         const socket = ideSocket;
         ideSocket = null;
+        activeExecution = null;
         socket.close();
         set({
           socketState: "disconnected",
@@ -309,6 +435,11 @@ export const useIdeStore = create(
             { type: "muted", text: "Compiling and starting process...\n" },
           ],
         });
+        activeExecution = {
+          language: state.language,
+          code: state.code,
+          stdin: state.stdin,
+        };
 
         if (ideSocket?.readyState === WebSocket.OPEN) {
           try {
@@ -328,6 +459,7 @@ export const useIdeStore = create(
           return;
         }
 
+        let executionResult = null;
         try {
           const response = await authFetch(EXECUTE_PATH, {
             method: "POST",
@@ -340,6 +472,7 @@ export const useIdeStore = create(
             }),
           });
           const data = await responseData(response);
+          executionResult = data;
           if (historyOwner === historyIdentity(useAuthStore.getState())) {
             if (data.history) get().addHistoryItem(data.history);
             if (data.historyError) set({ historyError: data.historyError });
@@ -353,10 +486,29 @@ export const useIdeStore = create(
             data.stdout || data.output || "Process completed with no output.",
           );
           if (data.stderr) get().appendConsole(data.stderr, "error");
+          activeExecution = null;
           set({ status: "done", awaitingInput: false });
         } catch (error) {
           get().appendConsole(error.message || "Execution failed", "error");
           set({ status: "error", awaitingInput: false });
+          if (executionResult?.status === "error") {
+            askAssistant({
+              mode: "EXPLAIN_ERROR",
+              language: state.language,
+              code: state.code,
+              exitCode: executionResult.exitCode,
+              stderr: executionResult.stderr || "",
+              stdin: state.stdin,
+            }).then((text) => set((current) => ({
+              assistantMessages: [...current.assistantMessages, { id: `${Date.now()}-error`, role: "assistant", text }],
+            }))).catch((assistantError) => set((current) => ({
+              assistantMessages: [...current.assistantMessages, {
+                id: `${Date.now()}-error`, role: "assistant",
+                text: assistantError.message || "Could not get an AI explanation right now.",
+              }],
+            })));
+          }
+          activeExecution = null;
         }
       },
 
@@ -367,6 +519,7 @@ export const useIdeStore = create(
         try {
           // One message represents one submitted line, including an empty line.
           ideSocket.send(JSON.stringify({ type: "stdin", data: consoleEntry }));
+          if (activeExecution) activeExecution.stdin += `${consoleEntry}\n`;
           get().appendConsole(`${consoleEntry}\n`, "command");
           set({ consoleEntry: "", awaitingInput: false });
         } catch {
@@ -377,10 +530,12 @@ export const useIdeStore = create(
 
       requestAnalysis: () => {
         const state = get();
+        if (state.assistantLoading) return;
         const selectedLanguage = IDE_LANGUAGES.find(
           (item) => item.value === state.language,
         );
         set((current) => ({
+          assistantLoading: true,
           assistantMessages: [
             ...current.assistantMessages,
             {
@@ -392,23 +547,30 @@ export const useIdeStore = create(
         }));
 
         if (ideSocket?.readyState === WebSocket.OPEN) {
-          ideSocket.send(
-            JSON.stringify({
+          try {
+            ideSocket.send(JSON.stringify({
               type: "analyze",
               language: state.language,
               code: state.code,
-            }),
-          );
+            }));
+          } catch (error) {
+            set((current) => ({
+              assistantLoading: false,
+              assistantMessages: [...current.assistantMessages, {
+                id: `${Date.now()}-review-error`,
+                role: "assistant",
+                text: error.message || "Could not send the analysis request.",
+              }],
+            }));
+          }
         } else {
           set((current) => ({
-            assistantMessages: [
-              ...current.assistantMessages,
-              {
-                id: `${Date.now()}-offline`,
-                role: "assistant",
-                text: "AI analysis needs VITE_IDE_WEBSOCKET_URL and a connected backend.",
-              },
-            ],
+            assistantLoading: false,
+            assistantMessages: [...current.assistantMessages, {
+              id: `${Date.now()}-offline`,
+              role: "assistant",
+              text: "AI analysis needs VITE_IDE_WEBSOCKET_URL and a connected backend.",
+            }],
           }));
         }
       },

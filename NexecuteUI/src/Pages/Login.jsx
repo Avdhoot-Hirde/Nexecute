@@ -1,7 +1,6 @@
-import { useState,useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, useLocation, useNavigate,useSearchParams  } from "react-router-dom";
 import { GitHubLogo } from "../assets";
-// import Logo from "../components/Logo";
 import { useAuthStore } from "../Store/AuthStore";
 import Icon from "../components/Icon";
 
@@ -15,7 +14,11 @@ function Login() {
     password: "",
     confirmPassword: "",
   });
-  const [formError, setFormError] = useState("");
+  const [formError, setFormError] = useState(() => (
+    searchParams.get("error") === "oauth_failed"
+      ? "GitHub sign-in failed. Please try again."
+      : ""
+  ));
   const [notice, setNotice] = useState("");
   const navigate = useNavigate();
   const location = useLocation();
@@ -29,13 +32,11 @@ function Login() {
   const returnTo = location.state?.from || "/ide";
 
   useEffect(() => {
-    const oauthError = searchParams.get("error");
-    if (oauthError === "oauth_failed") {
-      setFormError("GitHub sign-in failed. Please try again.");
-      searchParams.delete("error");
-      setSearchParams(searchParams, { replace: true });
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (searchParams.get("error") !== "oauth_failed") return;
+    const nextSearchParams = new URLSearchParams(searchParams);
+    nextSearchParams.delete("error");
+    setSearchParams(nextSearchParams, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   if (isAuthenticated) return <Navigate to={returnTo} replace />;
 

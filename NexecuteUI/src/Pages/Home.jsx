@@ -42,8 +42,8 @@ function Home() {
     <div className="home-shell text-white min-h-screen mt-18">
 
       {/* Home page and trial editor section */}
-      <section id="home" className="hero-section flex flex-col xl:flex-row justify-between scroll-mt-20">
-        <div className="mx-6 lg:mx-16 py-20 relative z-10">
+      <section id="home" className="hero-section mx-auto grid max-w-[120rem] grid-cols-1 gap-8 px-4 py-10 sm:px-8 lg:px-12 xl:grid-cols-2 xl:items-center xl:gap-12 xl:py-16 scroll-mt-20">
+        <div className="min-w-0 py-6 relative z-10">
           <div className="eyebrow-badge text-xs mb-6 rounded-full w-fit py-2.5 px-4">
             Build. Run. Debug. Ship
           </div>
@@ -63,8 +63,8 @@ function Home() {
           </div>
         </div>
 
-        <div className="my-10 w-full xl:w-1/2 flex justify-center xl:justify-end relative z-10">
-          <div className="editor-frame w-fit h-fit xl:mr-18 p-3 rounded-xl">
+        <div className="w-full min-w-0 flex justify-center relative z-10">
+          <div className="editor-frame w-full max-w-3xl p-3 rounded-xl">
             <EditorProvider>
               <CodeEditor className="z-0" />
             </EditorProvider>

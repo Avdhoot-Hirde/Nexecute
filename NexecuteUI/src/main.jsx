@@ -1,4 +1,3 @@
-import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App.jsx";
@@ -8,7 +7,8 @@ import Login from "./Pages/Login.jsx";
 import IDE from "./Pages/IDE.jsx";
 import OAuthCallback from "./Pages/OAuthCallback.jsx";
 import History from "./Pages/History.jsx";
-// import ProtectedRoute from './components/ProtectedRoute.jsx'
+import ProtectedRoute from './components/ProtectedRoute.jsx'
+import ProfilePage from './Pages/Profile.jsx';
 
 const router = createBrowserRouter([
   {
@@ -29,21 +29,21 @@ const router = createBrowserRouter([
       },
       {
         path:"history",
-        // element: <ProtectedRoute><History/></ProtectedRoute>
-        element: <History/>
+        element: <ProtectedRoute><History/></ProtectedRoute>
+      },
+      {
+        path: "profile",
+        element: <ProtectedRoute><ProfilePage /></ProtectedRoute>
       }
     ],
   },
   {
     path: "ide",
-    // element:<ProtectedRoute><IDE/></ProtectedRoute>
-    element: <IDE />,
+    element:<ProtectedRoute><IDE/></ProtectedRoute>
   },
   
 ]);
 
 createRoot(document.getElementById("root")).render(
-  <StrictMode>
-    <RouterProvider router={router} />
-  </StrictMode>,
+  <RouterProvider router={router} />
 );

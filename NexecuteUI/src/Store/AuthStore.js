@@ -13,6 +13,8 @@ const LOGOUT_PATH = import.meta.env.VITE_AUTH_LOGOUT_PATH || "/auth/logout";
 const REFRESH_PATH = import.meta.env.VITE_AUTH_REFRESH_PATH || "/auth/refresh";
 const GITHUB_OAUTH_PATH =
   import.meta.env.VITE_GITHUB_OAUTH_PATH || "/oauth2/authorization/github";
+const GITHUB_CONNECT_START_PATH =
+  import.meta.env.VITE_GITHUB_CONNECT_START_PATH || "/api/github/connect/start";
 
 let refreshRequest = null;
 
@@ -148,6 +150,22 @@ export const useAuthStore = create(
         window.location.assign(apiUrl(GITHUB_OAUTH_PATH));
       },
 
+      connectGithub: async (returnTo = "/ide") => {
+        const { accessToken, isAuthenticated, refreshAccessToken } = get();
+        if (!isAuthenticated) throw new Error("Sign in before connecting GitHub");
+        const token = accessToken && !isExpired(accessToken)
+          ? accessToken
+          : await refreshAccessToken();
+        const response = await fetch(apiUrl(GITHUB_CONNECT_START_PATH), {
+          method: "POST",
+          credentials: "include",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!response.ok) throw new Error("Could not start GitHub connection");
+        sessionStorage.setItem("auth-return-to", returnTo);
+        window.location.assign(apiUrl(GITHUB_OAUTH_PATH));
+      },
+
       completeOAuthLogin: async (location = window.location) => {
         set({ isLoading: true, error: null });
         try {
@@ -177,6 +195,29 @@ export const useAuthStore = create(
         }
         const { data } = await authRequest(ME_PATH, {
           headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const user = data.user || data.data || data;
+        set({ user, isAuthenticated: true });
+        return user;
+      },
+
+      updateProfile: async (profile) => {
+        const { isAuthenticated, refreshAccessToken } = get();
+        if (!isAuthenticated) throw new Error("Sign in to update your profile");
+        let accessToken = get().accessToken;
+        if (!accessToken || isExpired(accessToken)) accessToken = await refreshAccessToken();
+        const currentUser = get().user;
+        const payload = {
+          displayName: currentUser?.displayName || "",
+          bio: currentUser?.bio || "",
+          location: currentUser?.location || "",
+          website: currentUser?.website || "",
+          ...profile,
+        };
+        const { data } = await authRequest(ME_PATH, {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify(payload),
         });
         const user = data.user || data.data || data;
         set({ user, isAuthenticated: true });

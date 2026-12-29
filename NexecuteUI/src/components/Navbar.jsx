@@ -3,15 +3,15 @@ import SecondaryButton from "./SecondaryButton";
 import GitHubLogo from "../assets/GitHubLogo.jsx";
 import Logo from "./Logo.jsx";
 import { useAuthStore } from "../Store/AuthStore.js";
+import Profile from "./Profile.jsx";
 function Navbar({style=null}) {
   const location = useLocation().pathname;
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
   const loginWithGithub = useAuthStore((state) => state.loginWithGithub);
   
   return (
-    <nav className={`nav-surface z-50 flex h-18 w-full items-center justify-between backdrop-blur-md ${style}`}>
+    <nav className={`nav-surface z-50 flex h-18 w-full shrink-0 items-center justify-between backdrop-blur-md ${style}`}>
       <div className="mx-3 flex min-w-0 items-center [&_svg]:h-auto [&_svg]:w-36 sm:mx-6 sm:[&_svg]:w-44">
         <Logo url="/"/>
       </div>
@@ -25,9 +25,7 @@ function Navbar({style=null}) {
       <div className="mx-3 flex items-center gap-3 text-white sm:mx-6">
         {isAuthenticated ? (
           <>
-            <span className="hidden max-w-40 truncate text-sm text-gray-300 lg:inline">
-              {user?.gitHubUsername || user?.name || user?.username || user?.email || user?.sub || 'Signed in'}
-            </span>
+            <Profile />
             <button
               type="button"
               onClick={logout}
