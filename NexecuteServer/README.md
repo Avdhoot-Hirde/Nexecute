@@ -25,6 +25,11 @@ Set these environment variables in the shell or IDE that launches Spring Boot. A
 | `jwt` | Yes | Strong random signing secret, at least 32 UTF-8 bytes; used directly, not Base64-decoded |
 | `TOKEN_ENCRYPTOR_PASSWORD` | Yes | Secret for encrypting stored GitHub tokens |
 | `TOKEN_ENCRYPTOR_SALT` | Yes | Hex-encoded encryption salt, at least 8 bytes (16 hex characters) |
+| `GEMINI_API_KEY` | For AI assistant | Google Gemini API key; kept on the server and never placed in frontend configuration |
+| `GEMINI_ENABLED` | No | Enables Gemini analysis; defaults to `true` |
+| `GEMINI_MODEL` | No | Gemini model name; defaults to `gemini-3.8-flash` |
+| `SPRING_DATA_REDIS_HOST` | No | Redis host for AI response caching; defaults to `localhost` |
+| `SPRING_DATA_REDIS_PORT` | No | Redis port for AI response caching; defaults to `6379` |
 | `SANDBOX_IMAGE` | No | Defaults to `nexecute-sandbox:local`; image must already exist locally |
 | `COOKIE_SECURE` | No | Controls the OAuth refresh cookie; defaults to `false` for local development |
 | `APP_FRONTEND_URL` | No | Defaults to `http://localhost:5173` |
@@ -42,6 +47,8 @@ $env:github_client_secret='<oauth-client-secret>'
 $env:jwt='<strong-random-secret-at-least-32-bytes>'
 $env:TOKEN_ENCRYPTOR_PASSWORD='<strong-random-encryption-password>'
 $env:TOKEN_ENCRYPTOR_SALT='<random-salt-as-16-or-more-hex-characters>'
+$env:GEMINI_API_KEY='<key-from-google-ai-studio>'
+$env:GEMINI_ENABLED='true'
 ```
 
 Keep encryption settings stable across restarts so stored GitHub tokens remain readable. Changing them requires users to reconnect GitHub. Never commit real credentials.
@@ -158,7 +165,7 @@ The current JPA setting is `ddl-auto: update`: starting the server creates/updat
 
 The server decrypts the user's stored OAuth token, looks up the current file SHA, and creates or updates the file through GitHub. The response includes `htmlUrl`, `commitSha`, `path`, and `branch`. Access restrictions, conflicts, revoked credentials, and repository rules produce actionable errors. Writes are not automatically retried. This operation commits one editor file; it does not create branches or repositories.
 
-AI analysis is not implemented; the WebSocket handler returns an unavailable message for analysis requests.
+The authenticated `POST /api/assistant/analyze` endpoint accepts `mode` (`EXPLAIN_ERROR` or `REVIEW_CODE`), `language`, and `code`; error explanations can also include `exitCode`, `stderr`, and `stdin`. It sends a stateless request to the Gemini Interactions API, caches identical responses in Redis for six hours (with a process-local fallback when Redis is unavailable), and limits each user to 10 analyses per minute. Gemini requests use the configured system prompt and `store: false`. Set `GEMINI_API_KEY` in the backend environment; the key is never sent to the browser.
 
 ## Tests
 

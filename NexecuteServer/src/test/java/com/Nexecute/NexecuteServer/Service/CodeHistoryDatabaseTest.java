@@ -21,13 +21,11 @@ class CodeHistoryDatabaseTest {
         var ada = users.save(Users.builder().userName("ada").email("ada@example.test").build());
         var grace = users.save(Users.builder().userName("grace").email("grace@example.test").build());
         var first = history.saveRun(ada, "java", "Numbers.java", "class Numbers {}", new DockerExecutionService.Result("", "", 0, "completed"));
-        var failed = history.saveRun("ada", "python", "custom.py", "raise Exception()", new DockerExecutionService.Result("", "failed", 1, "error"));
+        assertThrows(IllegalArgumentException.class, () -> history.saveRun("ada", "python", "custom.py", "raise Exception()", new DockerExecutionService.Result("", "failed", 1, "error")));
         history.saveRun(grace, "go", "main.go", "package main", new DockerExecutionService.Result("", "", 0, "completed"));
         entityManager.flush(); entityManager.clear();
         var entries = history.getAllByUser(ada);
-        assertEquals(2, entries.size());
-        assertEquals(failed.getId(), entries.getFirst().getId());
-        assertEquals("error", entries.getFirst().getStatus());
+        assertEquals(1, entries.size());
         var restored = history.getCodeById(first.getId(), ada);
         assertEquals("Numbers.java", restored.getFileName());
         assertEquals("class Numbers {}", restored.getCode());

@@ -1,6 +1,7 @@
 package com.Nexecute.NexecuteServer.Utility;
 
 import com.Nexecute.NexecuteServer.Service.DockerExecutionService;
+import com.Nexecute.NexecuteServer.Service.GeminiAssistantService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.*;
@@ -16,6 +17,7 @@ public class InteractiveExecutionHandler extends TextWebSocketHandler {
     private final DockerExecutionService sandbox;
     private final ObjectMapper objectMapper;
     private final com.Nexecute.NexecuteServer.Service.CodeService history;
+    private final GeminiAssistantService assistant;
     private final Map<String, DockerExecutionService.Execution> executions = new ConcurrentHashMap<>();
     private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
     public record Message(String type, String language, String code, String stdin, String data, String file) {}
@@ -40,13 +42,15 @@ public class InteractiveExecutionHandler extends TextWebSocketHandler {
                     if (!session.isOpen()) execution.close();
                     send(session, Map.of("type", "status", "status", "running"));
                     execution.start().thenAccept(result -> {
-                        try {
-                            var saved = history.saveRun((String) session.getAttributes().get("userName"),
-                                    message.language(), message.file(), message.code(), result);
-                            send(session, Map.of("type", "history", "entry", saved));
-                        } catch (RuntimeException e) {
-                            org.slf4j.LoggerFactory.getLogger(InteractiveExecutionHandler.class).error("Could not save execution history", e);
-                            send(session, Map.of("type", "history_error", "data", "The run finished, but its history could not be saved."));
+                        if (result.status().equals("completed")) {
+                            try {
+                                var saved = history.saveRun((String) session.getAttributes().get("userName"),
+                                        message.language(), message.file(), message.code(), result);
+                                send(session, Map.of("type", "history", "entry", saved));
+                            } catch (RuntimeException e) {
+                                org.slf4j.LoggerFactory.getLogger(InteractiveExecutionHandler.class).error("Could not save execution history", e);
+                                send(session, Map.of("type", "history_error", "data", "The run finished, but its history could not be saved."));
+                            }
                         }
                         executions.remove(session.getId(), execution);
                         send(session, Map.of("type", "status", "status", result.status(), "exitCode", result.exitCode()));
@@ -57,7 +61,18 @@ public class InteractiveExecutionHandler extends TextWebSocketHandler {
                     if (execution == null) throw new IllegalArgumentException("No execution is running.");
                     execution.input(message.data());
                 }
-                case "analyze" -> send(session, Map.of("type", "assistant", "data", "AI analysis is not configured on this server."));
+                case "analyze" -> {
+                    String username = (String) session.getAttributes().get("userName");
+                    var request = new GeminiAssistantService.AnalysisRequest("REVIEW_CODE", message.language(),
+                            message.code(), null, null, null);
+                    java.util.concurrent.CompletableFuture.runAsync(() -> {
+                        try {
+                            send(session, Map.of("type", "assistant", "data", assistant.analyze(username, request)));
+                        } catch (RuntimeException e) {
+                            send(session, Map.of("type", "assistant_error", "data", "Could not get an AI response right now."));
+                        }
+                    });
+                }
                 default -> throw new IllegalArgumentException("Unsupported message type.");
             }
         } catch (Exception e) {

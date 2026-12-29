@@ -3,7 +3,6 @@ package com.Nexecute.NexecuteServer.Config;
 import com.Nexecute.NexecuteServer.Filter.GithubOauth2UserService;
 import com.Nexecute.NexecuteServer.Filter.JwtFilter;
 import com.Nexecute.NexecuteServer.Filter.OAuth2LoginSuccessHandler;
-import com.Nexecute.NexecuteServer.Service.UserDetailServiceImpl;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -11,16 +10,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.AuthenticationProvider;
-import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.Customizer;
-import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.*;
 
@@ -28,7 +21,6 @@ import org.springframework.security.web.authentication.*;
 @EnableWebSecurity
 @RequiredArgsConstructor
 public class SpringSecurity {
-    private final UserDetailServiceImpl userDetailService;
     private final JwtFilter jwtFilter;
     private final OAuth2LoginSuccessHandler oauth2LoginSuccessHandler;
     @Value("${app.frontend-url}") String frontendUrl;
@@ -70,14 +62,6 @@ public class SpringSecurity {
                 .build();
     }
 
-
-
-    AuthenticationSuccessHandler oauth2SuccessHandler() {
-
-        SimpleUrlAuthenticationSuccessHandler handler=new SimpleUrlAuthenticationSuccessHandler();
-        handler.setDefaultTargetUrl(frontendUrl+"/auth/callback");
-        return handler;
-    }
 
 
     AuthenticationFailureHandler oauth2FailureHandler() {

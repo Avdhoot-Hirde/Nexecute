@@ -10,6 +10,9 @@ import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import java.util.UUID;
 
 @RequiredArgsConstructor
 @Service
@@ -25,7 +28,22 @@ public class GithubOauth2UserService implements OAuth2UserService<OAuth2UserRequ
         String scope=userRequest.getAccessToken().getScopes() !=null
                 ? String.join(",",userRequest.getAccessToken().getScopes())
                 : "read:user,repo";
-        Users user=authService.upsertGithub(gitHubUser.getAttributes(),accessToken,scope);
+        var requestAttributes = (ServletRequestAttributes) RequestContextHolder.currentRequestAttributes();
+        var request = requestAttributes.getRequest();
+        UUID linkUserId = null;
+        var session = request.getSession(false);
+        if (session != null) {
+            Object requestedLinkUserId = session.getAttribute("github-link-user-id");
+            Object linkStartedAt = session.getAttribute("github-link-started-at");
+            session.removeAttribute("github-link-user-id");
+            session.removeAttribute("github-link-started-at");
+            boolean linkIsRecent = linkStartedAt instanceof Long startedAt
+                    && System.currentTimeMillis() - startedAt <= 10 * 60 * 1000;
+            if (requestedLinkUserId instanceof String id && linkIsRecent) {
+                linkUserId = UUID.fromString(id);
+            }
+        }
+        Users user=authService.upsertGithub(gitHubUser.getAttributes(),accessToken,scope,linkUserId);
         return new AppUserPrincipal(user,gitHubUser.getAttributes());
     }
 }

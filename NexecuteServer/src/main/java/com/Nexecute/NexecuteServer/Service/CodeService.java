@@ -12,7 +12,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -23,6 +22,9 @@ public class CodeService {
 
     @Transactional
     public CodeHistoryDto saveRun(Users user, String language, String file, String source, DockerExecutionService.Result result) {
+        if (!"completed".equals(result.status())) {
+            throw new IllegalArgumentException("Only completed runs can be saved to history.");
+        }
         return toDto(repo.save(Code.builder().user(user).language(language)
                 .fileName(DockerExecutionService.sourceFileName(language, file)).code(source)
                 .status(result.status().equals("completed") ? "done" : "error")
@@ -45,6 +47,7 @@ public class CodeService {
         return toDto(code);
     }
 
+    @Transactional
     public void deleteCodeById(UUID id,Users user){
         repo.deleteByIdAndUser(id,user);
     }

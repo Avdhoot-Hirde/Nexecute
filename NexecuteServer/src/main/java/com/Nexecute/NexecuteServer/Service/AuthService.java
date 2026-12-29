@@ -13,7 +13,6 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.encrypt.TextEncryptor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -23,8 +22,8 @@ import org.springframework.web.client.RestTemplate;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
-import static org.hibernate.type.descriptor.java.CoercionHelper.toLong;
 
 
 @Service
@@ -69,23 +68,37 @@ public class AuthService {
         return userRepo.save(user);
     }
 
-    public Users upsertGithub(Map<String, Object> attributes, String accessToken,String scope) {
+    @Transactional
+    public Users upsertGithub(Map<String, Object> attributes, String accessToken,String scope, UUID linkUserId) {
         String githubId= String.valueOf(attributes.get("id"));
         String login=String.valueOf(attributes.get("login"));
         String encryptedToken=tokenEncryptor.encrypt(accessToken);
         String email = fetchPrimaryVerifiedEmail(accessToken);
-        Users user = userRepo.findByGitHubId(githubId).orElseGet(() -> {
+        Users user;
+        if (linkUserId != null) {
+            user = userRepo.findById(linkUserId)
+                    .orElseThrow(() -> new IllegalArgumentException("The account to connect no longer exists."));
+            Users owner = userRepo.findByGitHubId(githubId).orElse(null);
+            if (owner != null && !owner.getId().equals(user.getId())) {
+                throw new IllegalArgumentException("This GitHub account is already connected to another Nexecute account.");
+            }
+        } else {
+            user = userRepo.findByGitHubId(githubId).orElseGet(() -> {
             Users newUser = new Users();
             newUser.setCreatedAt(Instant.now());
             newUser.setEmailVerified(true);
             return newUser;
-        });
+            });
+        }
         user.setGitHubId(githubId);
         user.setGitHubAccessToken(encryptedToken);
         user.setGitHubUsername(login);
+        user.setGitHubAvatarUrl((String) attributes.get("avatar_url"));
         user.setTokenScope(scope);
-        user.setEmail(email);
-        user.setUserName(login);
+        if (linkUserId == null) {
+            user.setEmail(email);
+            user.setUserName(login);
+        }
         return userRepo.save(user);
     }
     private String fetchPrimaryVerifiedEmail(String accessToken) {

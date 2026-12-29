@@ -1,6 +1,7 @@
 package com.Nexecute.NexecuteServer.Utility;
 
 import com.Nexecute.NexecuteServer.Service.DockerExecutionService;
+import com.Nexecute.NexecuteServer.Service.GeminiAssistantService;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.http.server.ServletServerHttpRequest;
@@ -37,7 +38,7 @@ class ExecutionProtocolTest {
         when(service.prepare(eq("python"), eq("print(input())"), eq(""), isNull(), eq(true), any())).thenReturn(run);
         var history = mock(com.Nexecute.NexecuteServer.Service.CodeService.class);
         when(history.saveRun(any(String.class), any(), any(), any(), any())).thenReturn(com.Nexecute.NexecuteServer.DTO.CodeHistoryDto.builder().id(UUID.randomUUID()).build());
-        var handler = new InteractiveExecutionHandler(service, new ObjectMapper(), history);
+        var handler = new InteractiveExecutionHandler(service, new ObjectMapper(), history, mock(GeminiAssistantService.class));
         var session = mock(WebSocketSession.class);
         when(session.getId()).thenReturn("session"); when(session.isOpen()).thenReturn(true);
         when(session.getAttributes()).thenReturn(Map.of("userName", "Ada"));

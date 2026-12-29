@@ -39,6 +39,24 @@ public class Users {
     @Column
     private String gitHubUsername;
 
+    @Column(length = 500)
+    private String gitHubAvatarUrl;
+
+    @Column(columnDefinition = "TEXT")
+    private String avatarUrl;
+
+    @Column(length = 80)
+    private String displayName;
+
+    @Column(length = 300)
+    private String bio;
+
+    @Column(length = 100)
+    private String location;
+
+    @Column(length = 200)
+    private String website;
+
     @Column(columnDefinition = "TEXT")
     private String gitHubAccessToken;
 

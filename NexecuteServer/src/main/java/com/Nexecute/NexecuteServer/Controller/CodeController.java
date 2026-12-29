@@ -6,7 +6,6 @@ import com.Nexecute.NexecuteServer.Entity.Users;
 import com.Nexecute.NexecuteServer.Filter.CurrentUser;
 import com.Nexecute.NexecuteServer.Service.CodeService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -33,8 +32,16 @@ public class CodeController {
         return ResponseEntity.ok(codeService.getCodeById(id,user));
     }
 
+    @DeleteMapping("/history/{id}")
+    public ResponseEntity<Void> deleteCode(@PathVariable UUID id){
+        Users user = currentUser.require().getUser();
+        codeService.deleteCodeById(id, user);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping
     public ResponseEntity<?> CodeExcecution(@RequestBody ExcecutionDto excecutionDto){
         return ResponseEntity.ok(false);
     }
+
 }

@@ -12,7 +12,7 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 class ExecutionHistoryTest {
-    @Test void savesFailedAuthenticatedRunsButNotAnonymousTrials() {
+    @Test void doesNotSaveFailedRunsOrAnonymousTrials() {
         var sandbox = mock(DockerExecutionService.class);
         var history = mock(CodeService.class);
         var execution = mock(DockerExecutionService.Execution.class);
@@ -24,8 +24,7 @@ class ExecutionHistoryTest {
         var user = Users.builder().userName("ada").build();
         var auth = new UsernamePasswordAuthenticationToken(new AppUserPrincipal(user, Map.of()), null);
         assertEquals(422, controller.execute(request, auth).getStatusCode().value());
-        verify(history).saveRun(user, "java", "Main.java", "bad code", result);
-        clearInvocations(history);
+        verifyNoInteractions(history);
         controller.execute(request, null);
         verifyNoInteractions(history);
     }

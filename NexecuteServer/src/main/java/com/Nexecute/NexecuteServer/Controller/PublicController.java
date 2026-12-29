@@ -4,9 +4,11 @@ import com.Nexecute.NexecuteServer.DTO.AuthDto;
 import com.Nexecute.NexecuteServer.DTO.LoginDto;
 import com.Nexecute.NexecuteServer.DTO.SignUpDto;
 import com.Nexecute.NexecuteServer.DTO.UserResponseDto;
+import com.Nexecute.NexecuteServer.DTO.ProfileUpdateDto;
 import com.Nexecute.NexecuteServer.Entity.Users;
 import com.Nexecute.NexecuteServer.Filter.AppUserPrincipal;
 import com.Nexecute.NexecuteServer.Filter.CurrentUser;
+import com.Nexecute.NexecuteServer.Repo.UserRepo;
 import com.Nexecute.NexecuteServer.Service.AuthService;
 import com.Nexecute.NexecuteServer.Utility.JwtUtil;
 import jakarta.servlet.http.HttpServletResponse;
@@ -15,21 +17,19 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Map;
 
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/auth")
 public class PublicController {
-    private final PasswordEncoder passwordEncoder;
     private final AuthService authService;
     private final JwtUtil jwtUtil;
     private final CurrentUser currentUser;
+    private final UserRepo userRepo;
 
     @GetMapping
     public ResponseEntity<String> healthCheck() {
@@ -71,11 +71,40 @@ public class PublicController {
     public ResponseEntity<UserResponseDto> me(){
         AppUserPrincipal require = currentUser.require();
         Users user = require.getUser();
-        return ResponseEntity.ok(new UserResponseDto(
-                user.getId(),
-                user.getGitHubId(),
-                user.getGitHubUsername()
-        ));
+        return ResponseEntity.ok(toUserResponse(user));
+    }
+
+    @PatchMapping("/me")
+    @Transactional
+    public ResponseEntity<?> updateMe(@RequestBody ProfileUpdateDto profile) {
+        Users user = currentUser.require().getUser();
+        user.setDisplayName(trimToNull(profile.displayName()));
+        user.setBio(trimToNull(profile.bio()));
+        user.setLocation(trimToNull(profile.location()));
+        user.setWebsite(trimToNull(profile.website()));
+        if (profile.avatarUrl() != null) {
+            String avatar = profile.avatarUrl().trim();
+            if (avatar.length() > 58_000 || !(avatar.isEmpty()
+                    || avatar.startsWith("https://")
+                    || avatar.matches("^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$"))) {
+                return ResponseEntity.badRequest().body(Map.of("message", "Profile photo must be a small JPEG, PNG, or WebP image."));
+            }
+            user.setAvatarUrl(avatar.isEmpty() ? null : avatar);
+        }
+        return ResponseEntity.ok(toUserResponse(userRepo.save(user)));
+    }
+
+    private UserResponseDto toUserResponse(Users user) {
+        return new UserResponseDto(user.getId(), user.getUserName(), user.getEmail(),
+                user.getGitHubId(), user.getGitHubUsername(), user.getGitHubAvatarUrl(), user.getAvatarUrl(),
+                user.getDisplayName(), user.getBio(),
+                user.getLocation(), user.getWebsite(), user.getCreatedAt());
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     @PostMapping("/refresh")

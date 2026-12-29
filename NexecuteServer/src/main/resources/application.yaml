@@ -51,6 +51,12 @@ app:
     api-base-url: https://api.github.com
     api-delay-ms: 50
 
+  gemini:
+    enabled: ${GEMINI_ENABLED:true}
+    api-key: ${GEMINI_API_KEY:}
+    model: ${GEMINI_MODEL:gemini-3.8-flash}
+    fallback-model: gemini-3.5-flash-lite
+
 logging:
   level:
     com.Nexecute.NexecuteServer: INFO
